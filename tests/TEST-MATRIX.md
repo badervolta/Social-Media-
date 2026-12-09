@@ -36,8 +36,8 @@ Not covered automatically: A10, G4 and K15 (manual). The sync's share rule is ch
 | A7 | "Continue with Google" appears only when Google sign-in is switched on | Browser |
 | A8 | Signing in shows the dashboard and the user's email. Signing out returns to the sign-in screen and clears the inbox | Browser |
 | A9 | If the sign-in service can't load, the page says so and the button is disabled | Browser |
-| A10 | Someone signed in with a Volta account but not on the Streamline team is told they haven't been invited, and sees no inbox, even after the minute refresh | Browser |
 | A10 | A real magic-link email arrives and signs the person in | Manual |
+| A11 | Someone signed in with a Volta account but not on the Streamline team is told they haven't been invited, and sees no inbox, even after the minute refresh | Browser |
 
 ## B. Inbox
 

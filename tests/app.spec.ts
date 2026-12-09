@@ -92,7 +92,7 @@ test.describe('A sign-in', () => {
     await page.reload();
     await expect(page.locator('body')).toHaveClass(/locked/);
   });
-  test('A10 someone signed in but not on the team is told they have not been invited, and sees no inbox', async ({ page }) => {
+  test('A11 someone signed in but not on the team is told they have not been invited, and sees no inbox', async ({ page }) => {
     await open(page, { role: 'member', uninvited: true });
     await expect(page.locator('#not-invited')).toContainText('You haven’t been invited to Streamline yet');
     await expect(page.locator('#not-invited')).toContainText(AMY.email);
