@@ -1,0 +1,12 @@
+{
+  "name": "streamline",
+  "description": "Volta social media command centre",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@supabase/supabase-js": "2.49.4"
+  },
+  "private": true
+}

@@ -38,3 +38,7 @@ Import this repository in Vercel as a static site. No framework, build command o
 5. Keep "approve, then a person posts" for replies and moderation until the team trusts it.
 
 **Never commit API keys, tokens or passwords to this repository.** Use environment variables in Vercel.
+
+## Tests
+
+The test matrix and how to run each suite are in [tests/TEST-MATRIX.md](tests/TEST-MATRIX.md). The browser tests (`npm test`) run the real page against an in-memory copy of the database, so they never touch live data.
