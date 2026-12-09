@@ -69,6 +69,7 @@ Not covered automatically: A10, G4 and K15 (manual). The sync's share rule is ch
 | C7 | On a wide screen the top item opens automatically | Browser |
 | C8 | A reviewed item still shows its original priority ("Was: Urgent") | Browser |
 | C9 | Saving a status sends only workflow fields. The text, sender and priority are never sent | Browser |
+| C10 | "Open in Facebook/Instagram/LinkedIn" opens the original post in a new tab. It appears only when the saved link is on that platform's own site | Browser |
 
 ## D. Replies
 
@@ -78,7 +79,7 @@ Not covered automatically: A10, G4 and K15 (manual). The sync's share rule is ch
 | D2 | A draft with [bracketed] gaps can't be approved and shows a warning. Removing the gaps allows approval | Browser |
 | D3 | "Friendly" and "Brief" switch the draft | Browser |
 | D4 | Edits are saved automatically after a short pause | Browser |
-| D5 | Approving records who and when, locks the text, says "Not posted" and logs it. Nothing is ever posted | Browser |
+| D5 | Approving records who and when, locks the text, says "Not posted" and logs it, and offers "Open in …" beside "Copy reply". Nothing is ever posted | Browser |
 | D6 | "Edit again" withdraws approval | Browser |
 | D7 | "Copy reply" puts the reply on the clipboard | Browser |
 | D8 | "Restore suggestion" brings back the template | Browser |

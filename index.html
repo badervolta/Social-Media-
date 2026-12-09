@@ -789,6 +789,9 @@ const NO_NAME=/^(linkedin|facebook|instagram) (member|organization|user)$/i;
 function firstName(it){ return NO_NAME.test(it.sender)||it.sender.startsWith('@')||it.meta&&/group|newsletter|café|startup|investor/i.test(it.meta)||/media/i.test(it.sender)?'there':it.sender.split(' ')[0]; }
 function draft(it,variant){ const set=T[it.intent]||T.question; return set[variant%set.length](firstName(it)); }
 const hasPlaceholder=s=>/\[[^\]]+\]/.test(s||'');
+// Only link out to the platform itself, so a malformed stored link can never open somewhere else or run code.
+const PLATFORM_LINK=/^https:\/\/([a-z0-9-]+\.)*(facebook|instagram|linkedin)\.com\//i;
+function openLink(i){ return i.link&&PLATFORM_LINK.test(i.link)?`<a class="btn sm" data-open-link href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open in ${PLAT[i.platform].name}</a>`:''; }
 
 /* ---------- State (shared with the team through Supabase) ---------- */
 let S={items:[],digestCount:0,conns:[]};
@@ -798,7 +801,7 @@ function fromRow(r,d,logs){
   const ts=Date.parse(r.received_at);
   return {id:r.id,ext:r.external_id,platform:r.platform,type:r.type,sender:r.sender,meta:r.sender_meta,ctx:r.context,
     content:r.content,ts,priority:r.priority,reason:r.reason||'',rule:r.rule||'',match:r.match||'',intent:r.intent||'question',
-    flags:Array.isArray(r.flags)?r.flags:[],status:r.status,mod:r.moderation,isDemo:r.is_demo,
+    flags:Array.isArray(r.flags)?r.flags:[],status:r.status,mod:r.moderation,isDemo:r.is_demo,link:r.permalink||null,
     reply:d?d.body:null,replyState:d?d.state:'none',variant:d?d.variant:0,
     approvedAt:d&&d.approved_at?Date.parse(d.approved_at):null,approvedBy:d?d.approved_by:null,
     log:[{at:ts,a:'Received'+(r.is_demo?' (sample data)':'')}].concat(logs.map(l=>({at:Date.parse(l.at),a:l.action+(l.actor_email?' · '+l.actor_email:'')})))};
@@ -979,7 +982,7 @@ function replySection(i){
     <div id="ph-warn">${ph&&!approved?`<div class="notice warn">Fill in or delete the [bracketed] parts before approving. They mark facts the draft can't know.</div>`:''}</div>
     ${approved?`<div class="notice ok">Approved by ${esc(emailOf(i.approvedBy))} at ${fmtTime(i.approvedAt).replace(/\.$/,"")}. <b>Not posted.</b> Copy it and post it yourself in ${PLAT[i.platform].name}.</div>`:''}
     <div class="btn-row">
-      ${approved?`<button class="btn sm primary" data-act="copy-reply" data-id="${i.id}">Copy reply</button><button class="btn sm" data-act="unapprove" data-id="${i.id}">Edit again</button>`
+      ${approved?`<button class="btn sm primary" data-act="copy-reply" data-id="${i.id}">Copy reply</button>${openLink(i)}<button class="btn sm" data-act="unapprove" data-id="${i.id}">Edit again</button>`
       :`<button class="btn sm primary" id="approve-btn" data-act="approve" data-id="${i.id}" ${ph?'disabled':''}>Approve reply</button><button class="btn sm" data-act="copy-reply" data-id="${i.id}">Copy</button><button class="btn sm ghost" data-act="regen" data-id="${i.id}">Restore suggestion</button>`}
     </div>`;
 }
@@ -990,7 +993,7 @@ function renderDetail(){
   const hidden=i.flags.length&&!revealed.has(i.id);
   el.innerHTML=`
     <div class="d-sec">
-      <div class="d-top">${pbadge(i.platform)}<div class="meta"><b>${PLAT[i.platform].name} · ${esc(i.type)}</b><span>${esc(PLAT[i.platform].account)}</span></div><button class="btn sm ghost d-close" data-act="close-detail" aria-label="Close">Close</button></div>
+      <div class="d-top">${pbadge(i.platform)}<div class="meta"><b>${PLAT[i.platform].name} · ${esc(i.type)}</b><span>${esc(PLAT[i.platform].account)}</span></div>${openLink(i)}<button class="btn sm ghost d-close" data-act="close-detail" aria-label="Close">Close</button></div>
       <div class="d-sender">${esc(i.sender)}${i.meta?`<small>${esc(i.meta)}</small>`:''}</div>
       ${i.ctx?`<div style="font-size:12.5px;color:var(--fg-3)">${esc(i.ctx)}</div>`:''}
       <div class="quote${hidden?' blur':''}" ${hidden?'aria-hidden="true"':''}>${esc(i.content)}</div>

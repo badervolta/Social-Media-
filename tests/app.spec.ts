@@ -292,6 +292,18 @@ test.describe('C detail and status', () => {
     await page.click('#detail [data-act="status"][data-s="followup"]');
     await expect.poll(() => fake.writesTo('streamline_interactions').length).toBe(1);
     expect(Object.keys(fake.writesTo('streamline_interactions')[0].body).sort()).toEqual(['intent', 'moderation', 'status', 'updated_at']);
+  });  test('C10 "Open in <platform>" opens the original post in a new tab, and only for links on that platform', async ({ page }) => {
+    await open(page);
+    await pick(page, 'event');
+    const link = page.locator('#detail .d-top [data-open-link]');
+    await expect(link).toHaveText('Open in Facebook');
+    await expect(link).toHaveAttribute('href', 'https://www.facebook.com/1807496714173033/posts/1757442845845087?comment_id=1');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await pick(page, 'billing');
+    await expect(page.locator('#detail [data-open-link]')).toHaveCount(0);
+    await pick(page, 'xss');
+    await expect(page.locator('#detail [data-open-link]')).toHaveCount(0);
   });
 });
 
@@ -341,6 +353,7 @@ test.describe('D replies', () => {
     await expect(detail(page)).toContainText(`Approved by ${MATT.email}`);
     await expect(detail(page)).toContainText('Not posted.');
     await expect(reply(page)).toHaveAttribute('readonly', '');
+    await expect(page.locator('#detail .btn-row [data-open-link]')).toHaveText('Open in Facebook');
     await expect.poll(() => fake.writesTo('streamline_reply_drafts').at(-1)?.body).toMatchObject({ state: 'approved', approved_by: MATT.id });
     await expect.poll(() => fake.writesTo('streamline_activity_log').at(-1)?.body.action).toBe('Reply approved (not posted)');
   });
