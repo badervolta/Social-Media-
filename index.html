@@ -164,9 +164,8 @@ main{min-width:0;padding-block:20px 48px;padding-left:20px;padding-right:max(16p
 
 /* Chips & pills */
 .pbadge{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.02em}
-.pbadge.linkedin{background:var(--li-soft);color:var(--li)}
-.pbadge.facebook{background:var(--fb-soft);color:var(--fb)}
-.pbadge.instagram{background:var(--ig-soft);color:var(--ig)}
+.pbadge.linkedin,.pbadge.facebook,.pbadge.instagram{background:transparent;padding:3px}
+.pbadge svg{width:100%;height:100%;display:block}
 .pbadge.sm{width:24px;height:24px;border-radius:6px;font-size:10px}
 .pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}
 .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -555,8 +554,8 @@ body.locked #auth-gate{display:grid}
             <tr><td>Moderation decisions</td><td class="yes">Works</td><td>Records your decision. Never hides, deletes or blocks anything. You act in the platform yourself.</td></tr>
             <tr><td>Spoken catch-up</td><td class="yes">Works</td><td>Reads the digest aloud like a short podcast, with one host or two. The natural voice is a free, open-source voice model (Kokoro) that runs in your browser: it downloads once (about 90 to 330 MB, depending on the computer), and the digest itself isn't sent to any voice service. You can switch to your device's built-in voice at any time. Flagged comments are never read out.</td></tr>
             <tr><td>Daily digest</td><td class="yes">Summary works</td><td>"Generate digest" builds it from current data. Email delivery and scheduling aren't set up yet.</td></tr>
-            <tr><td>New activity arriving</td><td class="sim">Not connected yet</td><td>Starts once Facebook, Instagram and LinkedIn are connected. Nothing is synced today.</td></tr>
-            <tr><td>Connected accounts</td><td class="sim">Setup in progress</td><td>The page is ready. Connecting opens once Volta's Meta and LinkedIn developer setup is finished.</td></tr>
+            <tr><td>New activity arriving</td><td class="yes">Works</td><td>Facebook and Instagram comments, mentions and tags arrive every 15 minutes. LinkedIn Page comments arrive every 2 hours and are removed after 48 hours, as LinkedIn's rules require. Facebook and LinkedIn don't share most commenters' names.</td></tr>
+            <tr><td>Connected accounts</td><td class="sim">Admin-managed</td><td>The Connected accounts page shows each platform's status. A Volta admin connects and renews the logins on the server; the buttons on that page can't do it yet.</td></tr>
           </tbody>
         </table>
       </div>
@@ -574,7 +573,7 @@ body.locked #auth-gate{display:grid}
         <div class="panel">
           <h3>Safety rules built in</h3>
           <ul>
-            <li>No social accounts connected yet. Data is stored in Supabase and only signed-in, invited Volta staff can read it.</li>
+            <li>Data is stored in Volta's Compass database, and only invited Streamline team members can read it.</li>
             <li>The browser can never delete real data, edit message content, or send anything.</li>
             <li>No reply can be approved while it still contains a [placeholder].</li>
             <li>Offensive comments are blurred until you choose to read them.</li>
@@ -593,8 +592,8 @@ body.locked #auth-gate{display:grid}
 (function(){
   'use strict';
   // Public project URL and publishable key. These are safe in the browser; the secret key never goes here.
-  const SUPABASE_URL='https://kjvcfreyvrevanyuwhbr.supabase.co';
-  const SUPABASE_KEY='sb_publishable_RUA8iaxRa739SU2lzgHu7g_lKzdQFa9';
+  const SUPABASE_URL='https://xiqxokmuvvauilsrclbt.supabase.co';
+  const SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhpcXhva211dnZhdWlsc3JjbGJ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTU3MDU3MTIsImV4cCI6MjA3MTI4MTcxMn0.MJ_s7rtLkEHNlzYKQTcRTC34QR-5GxJvCPTbkfayPic';
   const msg=document.getElementById('gate-msg');
   const form=document.getElementById('gate-form');
   const input=document.getElementById('gate-email');
@@ -785,30 +784,35 @@ const T={
  pii:[f=>`Hi ${f}, thanks so much for offering to volunteer! For your privacy, you may want to delete the comment with your phone number. We'll send you a private message to sort out the details.`,
       f=>`Hi ${f}, thank you! We'll message you privately. You may want to remove your number from this comment for privacy.`]
 };
-function firstName(it){ return it.sender.startsWith('@')||it.meta&&/group|newsletter|café|startup|investor/i.test(it.meta)||/media/i.test(it.sender)?'there':it.sender.split(' ')[0]; }
+// Platforms that don't share a commenter's name give a generic label ("LinkedIn member"), which isn't a name
+const NO_NAME=/^(linkedin|facebook|instagram) (member|organization|user)$/i;
+function firstName(it){ return NO_NAME.test(it.sender)||it.sender.startsWith('@')||it.meta&&/group|newsletter|café|startup|investor/i.test(it.meta)||/media/i.test(it.sender)?'there':it.sender.split(' ')[0]; }
 function draft(it,variant){ const set=T[it.intent]||T.question; return set[variant%set.length](firstName(it)); }
 const hasPlaceholder=s=>/\[[^\]]+\]/.test(s||'');
+// Only link out to the platform itself, so a malformed stored link can never open somewhere else or run code.
+const PLATFORM_LINK=/^https:\/\/([a-z0-9-]+\.)*(facebook|instagram|linkedin)\.com\//i;
+function openLink(i){ return i.link&&PLATFORM_LINK.test(i.link)?`<a class="btn sm" data-open-link href="${esc(i.link)}" target="_blank" rel="noopener noreferrer">Open in ${PLAT[i.platform].name}</a>`:''; }
 
 /* ---------- State (shared with the team through Supabase) ---------- */
 let S={items:[],digestCount:0,conns:[]};
-let sb=null, me=null, started=false, loaded=false;
+let sb=null, me=null, started=false, loaded=false, notInvited=false;
 
 function fromRow(r,d,logs){
   const ts=Date.parse(r.received_at);
   return {id:r.id,ext:r.external_id,platform:r.platform,type:r.type,sender:r.sender,meta:r.sender_meta,ctx:r.context,
     content:r.content,ts,priority:r.priority,reason:r.reason||'',rule:r.rule||'',match:r.match||'',intent:r.intent||'question',
-    flags:Array.isArray(r.flags)?r.flags:[],status:r.status,mod:r.moderation,isDemo:r.is_demo,
+    flags:Array.isArray(r.flags)?r.flags:[],status:r.status,mod:r.moderation,isDemo:r.is_demo,link:r.permalink||null,
     reply:d?d.body:null,replyState:d?d.state:'none',variant:d?d.variant:0,
     approvedAt:d&&d.approved_at?Date.parse(d.approved_at):null,approvedBy:d?d.approved_by:null,
     log:[{at:ts,a:'Received'+(r.is_demo?' (sample data)':'')}].concat(logs.map(l=>({at:Date.parse(l.at),a:l.action+(l.actor_email?' · '+l.actor_email:'')})))};
 }
 async function loadAll(){
   const [ir,dr,lr,cr,tr]=await Promise.all([
-    sb.from('interactions').select('*').order('received_at',{ascending:false}),
-    sb.from('reply_drafts').select('*'),
-    sb.from('activity_log').select('interaction_id,actor_email,action,at').order('at'),
-    sb.from('connected_accounts').select('*'),
-    sb.from('team_members').select('user_id,email,role')
+    sb.from('streamline_interactions').select('*').order('received_at',{ascending:false}),
+    sb.from('streamline_reply_drafts').select('*'),
+    sb.from('streamline_activity_log').select('interaction_id,actor_email,action,at').order('at'),
+    sb.from('streamline_connected_accounts').select('*'),
+    sb.from('streamline_team_members').select('user_id,email,role')
   ]);
   const err=ir.error||dr.error||lr.error||cr.error||tr.error; if(err) throw err;
   const dm={}; dr.data.forEach(d=>dm[d.interaction_id]=d);
@@ -816,7 +820,7 @@ async function loadAll(){
   S.items=ir.data.map(r=>fromRow(r,dm[r.id],lm[r.id]||[]));
   S.conns=cr.data;
   S.team=tr.data;
-  const st=await sb.from('app_settings').select('*').eq('id',1).maybeSingle();
+  const st=await sb.from('streamline_app_settings').select('*').eq('id',1).maybeSingle();
   if(!st.error&&st.data) S.settings=st.data;
   loaded=true;
 }
@@ -839,13 +843,13 @@ function fail(e){ console.error(e); toast('Couldn’t save that change. Check yo
 // Workflow fields only (status, moderation decision). Content can't be changed from the browser.
 function save(i){
   if(!i||!sb) return;
-  sb.from('interactions').update({status:i.status,moderation:i.mod,intent:i.intent,updated_at:new Date().toISOString()}).eq('id',i.id)
+  sb.from('streamline_interactions').update({status:i.status,moderation:i.mod,intent:i.intent,updated_at:new Date().toISOString()}).eq('id',i.id)
     .then(({error})=>{ if(error) fail(error); });
 }
 function saveDraft(i){
   if(!i||!sb||i.reply==null) return;
   const approved=i.replyState==='approved';
-  sb.from('reply_drafts').upsert({interaction_id:i.id,body:i.reply,state:i.replyState==='none'?'draft':i.replyState,variant:i.variant,
+  sb.from('streamline_reply_drafts').upsert({interaction_id:i.id,body:i.reply,state:i.replyState==='none'?'draft':i.replyState,variant:i.variant,
     approved_by:approved?i.approvedBy:null,approved_at:approved?new Date(i.approvedAt).toISOString():null,
     updated_by:me.id,updated_at:new Date().toISOString()})
     .then(({error})=>{ if(error) fail(error); });
@@ -863,12 +867,18 @@ const bucket=i=>i.status==='reviewed'?'reviewed':i.priority;
 const bucketLabel=i=>i.status==='reviewed'?'Reviewed':PRI[i.priority];
 function fmtTime(ts){ return new Date(ts).toLocaleTimeString('en-CA',{timeZone:TZ,hour:'numeric',minute:'2-digit'}).replace('a.m.','a.m.').replace(/\s?AM/i,' a.m.').replace(/\s?PM/i,' p.m.'); }
 function fmtFull(ts){ return new Date(ts).toLocaleDateString('en-CA',{timeZone:TZ,weekday:'short',month:'short',day:'numeric'})+' · '+fmtTime(ts); }
-function rel(ts){ const m=Math.round((simNow()-ts)/60000); if(m<1) return 'just now'; if(m<60) return m+' min ago'; const h=Math.floor(m/60); if(h<24) return h+' h ago'; return 'yesterday'; }
-function pbadge(p,sm){ return `<span class="pbadge ${p}${sm?' sm':''}" title="${PLAT[p].name}" aria-label="${PLAT[p].name}">${PLAT[p].short}</span>`; }
+function rel(ts){ const m=Math.round((simNow()-ts)/60000); if(m<1) return 'just now'; if(m<60) return m+' min ago'; const h=Math.floor(m/60); if(h<24) return h+' h ago'; if(h<48) return 'yesterday'; return new Date(ts).toLocaleDateString('en-CA',{timeZone:TZ,month:'short',day:'numeric'}); }
+/* Platform logos (brand colours), used wherever a platform is shown */
+const PICON={
+ facebook:'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0866FF" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/><path fill="#fff" d="M15.468 15.711l.673-3.667h-3.919v-1.297c0-.757.116-1.332.374-1.752.165-.27.395-.48.679-.622.416-.213.968-.309 1.675-.309.276 0 .523.003.733.009.256.007.469.019.653.036V4.784a8.68 8.68 0 0 0-1.141-.195 13.36 13.36 0 0 0-1.468-.103c-4.01 0-5.858 1.893-5.858 5.978v1.58H6.627v3.667h2.474v7.98c.926.229 1.893.35 2.899.35.453 0 .9-.025 1.34-.074v-8.256h2.128Z"/></svg>',
+ instagram:'<svg viewBox="0 0 24 24" aria-hidden="true"><defs><radialGradient id="pig" cx="0.3" cy="1.07" r="1.2"><stop offset="0" stop-color="#FFD776"/><stop offset=".25" stop-color="#F3A554"/><stop offset=".55" stop-color="#E1306C"/><stop offset=".8" stop-color="#C13584"/><stop offset="1" stop-color="#5B51D8"/></radialGradient></defs><rect width="24" height="24" rx="6" fill="url(#pig)"/><rect x="5" y="5" width="14" height="14" rx="4.2" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.1" cy="7.9" r="1.05" fill="#fff"/></svg>',
+ linkedin:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="4" fill="#0A66C2"/><path fill="#fff" d="M7.12 19.45H4.56V9.95h2.56v9.5ZM5.84 8.65a1.49 1.49 0 1 1 0-2.98 1.49 1.49 0 0 1 0 2.98Zm13.61 10.8h-2.55v-4.62c0-1.1-.02-2.52-1.54-2.52-1.54 0-1.77 1.2-1.77 2.44v4.7h-2.55V9.95h2.45v1.3h.03c.34-.65 1.18-1.33 2.42-1.33 2.59 0 3.07 1.7 3.07 3.92v5.61Z"/></svg>'
+};
+function pbadge(p,sm){ return `<span class="pbadge ${p}${sm?' sm':''}" title="${PLAT[p].name}" aria-label="${PLAT[p].name}">${PICON[p]||PLAT[p].short}</span>`; }
 function pill(i){ return `<span class="pill ${bucket(i)}">${bucketLabel(i)}</span>`; }
 function log(i,a){
   i.log.push({at:simNow(),a:a+(me?' · '+me.email:'')});
-  if(sb&&me) sb.from('activity_log').insert({interaction_id:i.id,actor:me.id,actor_email:me.email,action:a}).then(({error})=>{ if(error) fail(error); });
+  if(sb&&me) sb.from('streamline_activity_log').insert({interaction_id:i.id,actor:me.id,actor_email:me.email,action:a}).then(({error})=>{ if(error) fail(error); });
 }
 let toastT;
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2600); }
@@ -972,7 +982,7 @@ function replySection(i){
     <div id="ph-warn">${ph&&!approved?`<div class="notice warn">Fill in or delete the [bracketed] parts before approving. They mark facts the draft can't know.</div>`:''}</div>
     ${approved?`<div class="notice ok">Approved by ${esc(emailOf(i.approvedBy))} at ${fmtTime(i.approvedAt).replace(/\.$/,"")}. <b>Not posted.</b> Copy it and post it yourself in ${PLAT[i.platform].name}.</div>`:''}
     <div class="btn-row">
-      ${approved?`<button class="btn sm primary" data-act="copy-reply" data-id="${i.id}">Copy reply</button><button class="btn sm" data-act="unapprove" data-id="${i.id}">Edit again</button>`
+      ${approved?`<button class="btn sm primary" data-act="copy-reply" data-id="${i.id}">Copy reply</button>${openLink(i)}<button class="btn sm" data-act="unapprove" data-id="${i.id}">Edit again</button>`
       :`<button class="btn sm primary" id="approve-btn" data-act="approve" data-id="${i.id}" ${ph?'disabled':''}>Approve reply</button><button class="btn sm" data-act="copy-reply" data-id="${i.id}">Copy</button><button class="btn sm ghost" data-act="regen" data-id="${i.id}">Restore suggestion</button>`}
     </div>`;
 }
@@ -983,7 +993,7 @@ function renderDetail(){
   const hidden=i.flags.length&&!revealed.has(i.id);
   el.innerHTML=`
     <div class="d-sec">
-      <div class="d-top">${pbadge(i.platform)}<div class="meta"><b>${PLAT[i.platform].name} · ${esc(i.type)}</b><span>${esc(PLAT[i.platform].account)}</span></div><button class="btn sm ghost d-close" data-act="close-detail" aria-label="Close">Close</button></div>
+      <div class="d-top">${pbadge(i.platform)}<div class="meta"><b>${PLAT[i.platform].name} · ${esc(i.type)}</b><span>${esc(PLAT[i.platform].account)}</span></div>${openLink(i)}<button class="btn sm ghost d-close" data-act="close-detail" aria-label="Close">Close</button></div>
       <div class="d-sender">${esc(i.sender)}${i.meta?`<small>${esc(i.meta)}</small>`:''}</div>
       ${i.ctx?`<div style="font-size:12.5px;color:var(--fg-3)">${esc(i.ctx)}</div>`:''}
       <div class="quote${hidden?' blur':''}" ${hidden?'aria-hidden="true"':''}>${esc(i.content)}</div>
@@ -1166,7 +1176,7 @@ document.addEventListener('click',e=>{
     case 'save-time': {
       const t=+$('#dg-time-select').value, h=Math.floor(t/60), m=t%60;
       b.disabled=true;
-      sb.from('app_settings').update({digest_hour:h,digest_minute:m,updated_by:me.id,updated_by_email:me.email,updated_at:new Date().toISOString()}).eq('id',1).select().maybeSingle()
+      sb.from('streamline_app_settings').update({digest_hour:h,digest_minute:m,updated_by:me.id,updated_by_email:me.email,updated_at:new Date().toISOString()}).eq('id',1).select().maybeSingle()
         .then(async({data,error})=>{
           b.disabled=false;
           if(error||!data){ console.error(error); toast('Couldn’t change the digest time. Only admins can change it.'); return; }
@@ -1178,7 +1188,7 @@ document.addEventListener('click',e=>{
       break; }
     case 'connect': {
       const p=b.dataset.p;
-      toast(PLAT[p].name+' connection opens once Volta’s '+(p==='linkedin'?'LinkedIn':'Meta')+' developer setup is finished');
+      toast(PLAT[p].name+' logins are set up by a Volta admin on the server. Connecting from this page isn’t available yet.');
       break; }
   }
 });
@@ -1214,12 +1224,12 @@ function tick(){
 /* ---------- Shared data: load, refresh, save digests ---------- */
 function saveDigest(){
   if(!sb||!me) return;
-  sb.from('digests').insert({generated_by:me.id,window_start:new Date(windowStart()).toISOString(),window_end:new Date().toISOString(),summary_text:digestText})
+  sb.from('streamline_digests').insert({generated_by:me.id,window_start:new Date(windowStart()).toISOString(),window_end:new Date().toISOString(),summary_text:digestText})
     .then(({error})=>{ if(error) fail(error); });
 }
 function editingNow(){ const a=document.activeElement; return a&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&a.id!=='f-q')); }
 async function refresh(force){
-  if(!started) return;
+  if(!started||notInvited) return;
   if(!force&&(editingNow()||document.hidden)) return;
   try{ await loadAll(); }catch(e){ console.error(e); if(force) toast('Couldn’t load the latest data. Check your connection and refresh.'); return; }
   if(selected&&!byId(selected)) selected=null;
@@ -1248,6 +1258,11 @@ function renderConnections(){
 }
 
 /* ---------- Boot (after sign-in) ---------- */
+function showNotInvited(){
+  notInvited=true;
+  $('#list').innerHTML=`<div class="empty" id="not-invited"><strong>You haven’t been invited to Streamline yet</strong>You’re signed in as ${esc(me.email)}, but you’re not on the Streamline team, so the inbox is hidden. Ask your Volta administrator to add you, then refresh this page.</div>`;
+  $('#detail').innerHTML='';
+}
 function showLoading(){ $('#list').innerHTML='<div class="loading">Loading your team’s inbox…</div>'; }
 async function start(session){
   if(started&&me&&me.id===session.user.id) return;
@@ -1255,8 +1270,11 @@ async function start(session){
   started=true; me={id:session.user.id,email:session.user.email,role:'member'};
   showLoading();
   try{
-    const {data:tm}=await sb.from('team_members').select('role').eq('user_id',me.id).maybeSingle();
-    if(tm&&tm.role) me.role=tm.role;
+    const {data:tm,error:tmErr}=await sb.from('streamline_team_members').select('role').eq('user_id',me.id).maybeSingle();
+    if(tmErr) throw tmErr;
+    // A Volta account alone is not access: only people on the team list may see the inbox.
+    if(!tm){ showNotInvited(); return; }
+    me.role=tm.role||'member';
     await loadAll();
   }catch(e){
     console.error(e);
@@ -1507,7 +1525,7 @@ document.addEventListener('click',e=>{
   else if(a==='pod-hosts'){ const n=+b.dataset.n; if(n===pod.hosts) return; pod.hosts=n; try{localStorage.setItem('volta-pod-hosts',String(n));}catch(_){} syncPodControls(); podReformat(); }
 });
 
-function stop(){ podHalt(); pod.playing=false; pod.queue=[]; pod.pos=0; started=false; loaded=false; me=null; S={items:[],digestCount:0,conns:[]}; selected=null; revealed.clear(); }
+function stop(){ notInvited=false; podHalt(); pod.playing=false; pod.queue=[]; pod.pos=0; started=false; loaded=false; me=null; S={items:[],digestCount:0,conns:[]}; selected=null; revealed.clear(); }
 window.addEventListener('volta:auth',e=>{ if(e.detail) start(e.detail); else stop(); });
 showLoading();
 syncFilterInputs();

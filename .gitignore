@@ -4,3 +4,7 @@
 .env.*
 .vercel/
 node_modules/
+public/
+.netlify/
+test-results/
+playwright-report/
