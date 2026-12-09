@@ -795,7 +795,7 @@ function openLink(i){ return i.link&&PLATFORM_LINK.test(i.link)?`<a class="btn s
 
 /* ---------- State (shared with the team through Supabase) ---------- */
 let S={items:[],digestCount:0,conns:[]};
-let sb=null, me=null, started=false, loaded=false;
+let sb=null, me=null, started=false, loaded=false, notInvited=false;
 
 function fromRow(r,d,logs){
   const ts=Date.parse(r.received_at);
@@ -1229,7 +1229,7 @@ function saveDigest(){
 }
 function editingNow(){ const a=document.activeElement; return a&&(a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&a.id!=='f-q')); }
 async function refresh(force){
-  if(!started) return;
+  if(!started||notInvited) return;
   if(!force&&(editingNow()||document.hidden)) return;
   try{ await loadAll(); }catch(e){ console.error(e); if(force) toast('Couldn’t load the latest data. Check your connection and refresh.'); return; }
   if(selected&&!byId(selected)) selected=null;
@@ -1258,6 +1258,11 @@ function renderConnections(){
 }
 
 /* ---------- Boot (after sign-in) ---------- */
+function showNotInvited(){
+  notInvited=true;
+  $('#list').innerHTML=`<div class="empty" id="not-invited"><strong>You haven’t been invited to Streamline yet</strong>You’re signed in as ${esc(me.email)}, but you’re not on the Streamline team, so the inbox is hidden. Ask your Volta administrator to add you, then refresh this page.</div>`;
+  $('#detail').innerHTML='';
+}
 function showLoading(){ $('#list').innerHTML='<div class="loading">Loading your team’s inbox…</div>'; }
 async function start(session){
   if(started&&me&&me.id===session.user.id) return;
@@ -1265,8 +1270,11 @@ async function start(session){
   started=true; me={id:session.user.id,email:session.user.email,role:'member'};
   showLoading();
   try{
-    const {data:tm}=await sb.from('streamline_team_members').select('role').eq('user_id',me.id).maybeSingle();
-    if(tm&&tm.role) me.role=tm.role;
+    const {data:tm,error:tmErr}=await sb.from('streamline_team_members').select('role').eq('user_id',me.id).maybeSingle();
+    if(tmErr) throw tmErr;
+    // A Volta account alone is not access: only people on the team list may see the inbox.
+    if(!tm){ showNotInvited(); return; }
+    me.role=tm.role||'member';
     await loadAll();
   }catch(e){
     console.error(e);
@@ -1517,7 +1525,7 @@ document.addEventListener('click',e=>{
   else if(a==='pod-hosts'){ const n=+b.dataset.n; if(n===pod.hosts) return; pod.hosts=n; try{localStorage.setItem('volta-pod-hosts',String(n));}catch(_){} syncPodControls(); podReformat(); }
 });
 
-function stop(){ podHalt(); pod.playing=false; pod.queue=[]; pod.pos=0; started=false; loaded=false; me=null; S={items:[],digestCount:0,conns:[]}; selected=null; revealed.clear(); }
+function stop(){ notInvited=false; podHalt(); pod.playing=false; pod.queue=[]; pod.pos=0; started=false; loaded=false; me=null; S={items:[],digestCount:0,conns:[]}; selected=null; revealed.clear(); }
 window.addEventListener('volta:auth',e=>{ if(e.detail) start(e.detail); else stop(); });
 showLoading();
 syncFilterInputs();

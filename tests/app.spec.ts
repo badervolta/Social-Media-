@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { FakeSupabase, sessionFor, SITE, STORAGE_KEY } from './support/backend';
 import { tables, NOW, MATT, AMY, BADER } from './support/fixtures';
 
-type Opts = { role?: 'admin' | 'member'; connected?: boolean; empty?: boolean; signedIn?: boolean; time?: number; hash?: string;
+type Opts = { role?: 'admin' | 'member'; connected?: boolean; empty?: boolean; uninvited?: boolean; signedIn?: boolean; time?: number; hash?: string;
   setup?: (f: FakeSupabase) => void };
 
 async function open(page: Page, o: Opts = {}) {
@@ -91,6 +91,15 @@ test.describe('A sign-in', () => {
     expect(await page.evaluate((k) => localStorage.getItem(k), STORAGE_KEY)).toBeNull();
     await page.reload();
     await expect(page.locator('body')).toHaveClass(/locked/);
+  });
+  test('A10 someone signed in but not on the team is told they have not been invited, and sees no inbox', async ({ page }) => {
+    await open(page, { role: 'member', uninvited: true });
+    await expect(page.locator('#not-invited')).toContainText('You haven’t been invited to Streamline yet');
+    await expect(page.locator('#not-invited')).toContainText(AMY.email);
+    await expect(rows(page)).toHaveCount(0);
+    await page.clock.runFor(61_000);
+    await expect(page.locator('#not-invited')).toBeVisible();
+    await expect(rows(page)).toHaveCount(0);
   });
   test('A9 if the sign-in service cannot load, the page says so', async ({ page }) => {
     await open(page, { signedIn: false, setup: (f) => { f.serveLibrary = false; } });

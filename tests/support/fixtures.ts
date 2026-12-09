@@ -48,7 +48,7 @@ export function items(): Item[] {
   ];
 }
 
-export function tables(opts: { role?: 'admin' | 'member'; connected?: boolean; empty?: boolean } = {}): Tables {
+export function tables(opts: { role?: 'admin' | 'member'; connected?: boolean; empty?: boolean; uninvited?: boolean } = {}): Tables {
   const connected = opts.connected ?? true;
   return {
     streamline_interactions: opts.empty ? [] : items(),
@@ -66,7 +66,7 @@ export function tables(opts: { role?: 'admin' | 'member'; connected?: boolean; e
     streamline_team_members: [
       { user_id: MATT.id, email: MATT.email, role: 'admin' },
       { user_id: BADER.id, email: BADER.email, role: 'admin' },
-      ...(opts.role === 'member' ? [{ user_id: AMY.id, email: AMY.email, role: 'member' }] : []),
+      ...(opts.role === 'member' && !opts.uninvited ? [{ user_id: AMY.id, email: AMY.email, role: 'member' }] : []),
     ],
     streamline_app_settings: [{ id: 1, digest_hour: 13, digest_minute: 0, updated_by: null, updated_by_email: null }],
     streamline_digests: [],
